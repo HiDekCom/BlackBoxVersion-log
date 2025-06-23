@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('login_config.json', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

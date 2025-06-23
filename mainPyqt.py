@@ -86,7 +86,7 @@ class MainWindow(QMainWindow):
         self.userinfo = userInfo
         print("user information from login  : ",self.userinfo)
 
-        self.setWindowTitle("Blackbox Version 2.4.2")
+        self.setWindowTitle("Blackbox Version 2.5")
         self.setGeometry(100, 100, 1400, 800)
 
         # Main layout

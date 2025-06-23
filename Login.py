@@ -1,85 +1,216 @@
+# login.py (Upgraded with auto-checking "Remember me")
+
 import sys
-from PyQt5.QtWidgets import QWidget, QLabel, QLineEdit, QPushButton, QVBoxLayout, QMessageBox , QApplication
+import json
+import os
+from PyQt5.QtWidgets import (QWidget, QLabel, QLineEdit, QPushButton, QHBoxLayout, QMessageBox, QApplication, QCheckBox, QFrame, QCompleter, QVBoxLayout)
+from PyQt5.QtGui import QFont, QPixmap
+from PyQt5.QtCore import Qt, QStringListModel
 from CustomPyQt5 import DB_connect
 import psycopg2
 
 class LoginWindow(QWidget):
     def __init__(self):
         super().__init__()
+        
+        # --- Hard-coded connection details ---
+        self.HOSTNAME = "61.91.5.28"
+        self.PORT = "5432"
+        self.DATABASE = "master_config"
+        
+        # --- Internal attributes ---
+        self.accessable = False
+        self.db = None
+        self.user_profile = []
+        self.known_users = []
+
         self.initUI()
-        self.accessable = None
+        self.load_credentials() # Load all known users on startup
 
     def initUI(self):
-        # Create UI elements
-        self.setWindowTitle("Login Page")
-        self.label_hostname = QLabel("Hostname:", self)
-        self.label_username = QLabel("Username:", self)
-        self.label_password = QLabel("Password:", self)
-        self.label_port = QLabel("Port:", self)
-        self.label_Database = QLabel("Database:", self)
+        self.setWindowTitle("User Login")
+        self.setFixedSize(400, 450)
+
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(40, 40, 40, 40)
+        main_layout.setAlignment(Qt.AlignCenter)
+
+        welcome_label = QLabel("Welcome", self)
+        welcome_label.setAlignment(Qt.AlignCenter)
         
-        self.textbox_hostname = QLineEdit(self)
-        self.textbox_username = QLineEdit(self)
-        self.textbox_password = QLineEdit(self)
-        self.textbox_password.setEchoMode(QLineEdit.Password)
-        self.textbox_port = QLineEdit(self)
-        self.textbox_Database = QLineEdit(self)
+        self.username_input = QLineEdit(self)
+        self.username_input.setPlaceholderText("Username")
+        
+        self.completer_model = QStringListModel()
+        self.completer = QCompleter(self.completer_model, self)
+        self.completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self.completer.setFilterMode(Qt.MatchContains) 
+        self.username_input.setCompleter(self.completer)
+        
+        self.password_input = QLineEdit(self)
+        self.password_input.setPlaceholderText("Password")
+        self.password_input.setEchoMode(QLineEdit.Password)
+        
+        self.remember_checkbox = QCheckBox("Remember me", self)
+        self.login_button = QPushButton("LOGIN", self)
+        
+        main_layout.addWidget(welcome_label)
+        main_layout.addSpacing(20)
+        main_layout.addWidget(self.username_input)
+        main_layout.addSpacing(10)
+        main_layout.addWidget(self.password_input)
+        main_layout.addSpacing(15)
+        main_layout.addWidget(self.remember_checkbox)
+        main_layout.addStretch()
+        main_layout.addWidget(self.login_button)
 
-        self.textbox_hostname.setText("61.91.5.28")
-        # self.textbox_username.setText("patchara_si")
-        # self.textbox_password.setText("Pseg6jH4")
-        self.textbox_port.setText("5432")
-        self.textbox_Database.setText("master_config")
+        self.apply_stylesheet()
+        
+        self.login_button.clicked.connect(self.handle_login_attempt)
+        self.password_input.returnPressed.connect(self.handle_login_attempt)
+        self.completer.activated.connect(self.on_suggestion_selected)
 
-        self.button_login = QPushButton("Login", self)
-        self.button_login.clicked.connect(self.submit_credentials)
+    def apply_stylesheet(self):
+        """Applies a modern blue theme to the login window."""
+        self.setStyleSheet("""
+            QWidget {
+                background-color: #FFFFFF;
+            }
+            QLabel {
+                font-family: 'Segoe UI', Arial;
+                font-size: 24px;
+                font-weight: 300;
+                color: #2c3e50;
+            }
+            QLineEdit {
+                border: 1px solid #bdc3c7;
+                border-radius: 4px;
+                padding: 12px;
+                font-size: 14px;
+                background-color: #ecf0f1;
+            }
+            QLineEdit:focus {
+                border: 1px solid #2980B9;
+            }
+            QCheckBox {
+                font-size: 13px;
+                color: #34495e;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+            }
+            QPushButton {
+                background-color: #2980B9;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                padding: 13px;
+                font-size: 16px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #3498DB;
+            }
+            QPushButton:pressed {
+                background-color: #2471A3;
+            }
+            QAbstractItemView {
+                background-color: white;
+                border: 1px solid #bdc3c7;
+                selection-background-color: #3498DB;
+                selection-color: white;
+                padding: 4px;
+            }
+        """)
 
-        # Set layout
-        layout = QVBoxLayout()
-        layout.addWidget(self.label_hostname)
-        layout.addWidget(self.textbox_hostname)
-        layout.addWidget(self.label_username)
-        layout.addWidget(self.textbox_username)
-        layout.addWidget(self.label_password)
-        layout.addWidget(self.textbox_password)
-        layout.addWidget(self.label_port)
-        layout.addWidget(self.textbox_port)
-        layout.addWidget(self.label_Database)
-        layout.addWidget(self.textbox_Database)
-        layout.addWidget(self.button_login)
+    def handle_login_attempt(self):
+        username = self.username_input.text()
+        password = self.password_input.text()
+        if not username or not password:
+            QMessageBox.warning(self, "Input Error", "Username and Password cannot be empty.")
+            return
+        self.login_approval(username, password)
+    
+    def login_approval(self, username, password):
+        try:
+            self.user_profile = [self.DATABASE, username, password, self.HOSTNAME, self.PORT]
+            self.db = DB_connect.PostgreSQLDB(dbname=self.DATABASE, user=username, password=password, host=self.HOSTNAME, port=self.PORT)
+            
+            if self.remember_checkbox.isChecked():
+                self.save_credentials(username, password)
+            else:
+                self.clear_specific_credential(username)
 
-        self.setLayout(layout)
+            QMessageBox.information(self, "Login Success", f"Welcome to the program, {username}!")
+            self.accessable = True
+            self.close()
 
-    def submit_credentials(self):
-        self.Database = self.textbox_Database.text()
-        self.username = self.textbox_username.text()
-        self.password = self.textbox_password.text()
-        self.hostname = self.textbox_hostname.text()
-        self.port = self.textbox_port.text()
-        self.login_approval()
+        except (psycopg2.DatabaseError, Exception) as e:
+            QMessageBox.warning(self, "Login Failed", f"Could not connect.\nPlease check your credentials.\n\nError: {e}")
+            self.accessable = False
+            self.db = None
 
     def get_userProfile(self):
-        database = self.Database
-        user = self.username
-        psw = self.password
-        host = self.hostname
-        port = self.port
-        return [database,user,psw,host,port]
-
-    def login_approval(self):
+        return self.user_profile
+    
+    def load_credentials(self):
+        """Loads a LIST of known users and updates the completer model."""
         try:
-            self.db = DB_connect.PostgreSQLDB(dbname=self.Database,
-                               user=self.username,
-                               password=self.password,
-                               host=self.hostname,
-                               port = self.port)
-            is_connect = self.db.check_connect()
-            QMessageBox.information(self, "Login Success", "Welcome to the program {} !!".format(self.username))
-            self.close()  # Close the login window
-            print(is_connect)
-            self.accessable = True
-            
-        except (psycopg2.DatabaseError, Exception) as e:
-            print(e)
-            QMessageBox.warning(self, "Login Failed", str(e))
-            self.accessable = False
+            with open("login_config.json", "r") as f:
+                self.known_users = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            self.known_users = []
+        self.update_completer_model()
+
+    def save_credentials(self, username, password):
+        """Adds or updates a user in the list and saves back to the file."""
+        user_found = False
+        for user in self.known_users:
+            if user['username'] == username:
+                user['password'] = password
+                user_found = True
+                break
+        if not user_found:
+            self.known_users.append({"username": username, "password": password})
+        try:
+            with open("login_config.json", "w") as f:
+                json.dump(self.known_users, f, indent=4)
+            print(f"Credentials updated for user: {username}")
+        except Exception as e:
+            print(f"Error saving credentials: {e}")
+        self.update_completer_model()
+
+    def clear_specific_credential(self, username_to_clear):
+        """Removes a specific user from the remembered list."""
+        self.known_users = [user for user in self.known_users if user['username'] != username_to_clear]
+        try:
+            with open("login_config.json", "w") as f:
+                json.dump(self.known_users, f, indent=4)
+            print(f"Cleared saved credentials for user: {username_to_clear}")
+        except Exception as e:
+            print(f"Error clearing credentials: {e}")
+        self.update_completer_model()
+    
+    def update_completer_model(self):
+        """Updates the completer's model with the current list of usernames."""
+        usernames = [user['username'] for user in self.known_users]
+        self.completer_model.setStringList(usernames)
+
+    def on_suggestion_selected(self, username):
+        """Fills the username and password fields and checks the 'Remember me' box."""
+        for user in self.known_users:
+            if user['username'] == username:
+                self.password_input.setText(user['password'])
+                
+                # Automatically check the box when a known user is selected.
+                self.remember_checkbox.setChecked(True)
+                
+                self.password_input.setFocus()
+                break
+
+if __name__ == '__main__':
+    app = QApplication(sys.argv)
+    login_win = LoginWindow()
+    login_win.show()
+    sys.exit(app.exec_())

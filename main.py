@@ -1,5 +1,5 @@
 import sys
-from PyQt5.QtWidgets import QApplication , QMessageBox
+from PyQt5.QtWidgets import QApplication, QMessageBox
 from Login import LoginWindow
 from mainPyqt import MainWindow
 
@@ -15,7 +15,7 @@ def main():
 
     # Initialize db to None
     db = None
-    
+
     try:
         # After the login window is closed, check if login was successful
         if login_window.accessable == True:
