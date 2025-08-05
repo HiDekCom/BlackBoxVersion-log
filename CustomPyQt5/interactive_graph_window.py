@@ -101,8 +101,23 @@ class InteractiveGraphWindow(QMainWindow):
         all_available_columns = list(self.dataframe.columns)
         
         # Y-AXIS FILTERING
-        y_axis_to_exclude = {'HEAD', 'MCU-FW-VER', 'GSM-FW-VER', 'SERIAL-SIMCARD', 'HEADER','STATUS', 'R-VAL', 'SPC-STS', 'GPS-DAT-TIM', 'N HEAD V', 'LAT', 'LONG','TripDrivTim', 'INFO,LOG FW', 'INFO,DEVICE', 'TCP ERR CNT','SPD SRC CFG', 'TOTAL PSG LEAVE', 'TOTAL PSG NTER', 'GSS ALPAH','GSS-X', 'GSS-Y', 'GSS-Z','Sub Header I', 'SCN NWK CNT', 'TCP OPN FAIL TIM', 'REG NWK STS','N HEAD I', 'SUB HEAD II', 'N HEAD III', 'SUB HEAD III', 'Reserved1','SUB HEAD IV', 'LC ID DV-1', 'LC ID DV-2', 'HD', 'HOURS', 'N HEAD IV','SUB HEAD V', 'Reserved2', 'Reserved3', 'Reserved4', 'Reserved5','END PTC & SERVER', 'time_inserver', 'DateTime', 'DATE', 'TIME'}
-        final_y_options_unfiltered = [h for h in all_available_columns if h not in y_axis_to_exclude]
+        y_axis_to_exclude = {'HEAD', 'MCU-FW-VER', 'GSM-FW-VER', 'SERIAL-SIMCARD', 'HEADER',
+                             'STATUS', 'R-VAL', 'SPC-STS', 'GPS-DAT-TIM', 'N HEAD V', 'LAT', 'LONG',
+                             'TripDrivTim', 'INFO,LOG FW', 'INFO,DEVICE', 'TCP ERR CNT','SPD SRC CFG',
+                               'TOTAL PSG LEAVE', 'TOTAL PSG NTER', 'GSS ALPAH','GSS-X', 'GSS-Y', 'GSS-Z',
+                               'Sub Header I', 'SCN NWK CNT', 'TCP OPN FAIL TIM', 'REG NWK STS','N HEAD I', 
+                               'SUB HEAD II', 'N HEAD III', 'SUB HEAD III', 'Reserved1','SUB HEAD IV', 
+                               'LC ID DV-1', 'LC ID DV-2', 'HD', 'HOURS', 'N HEAD IV','SUB HEAD V', 'Reserved2',
+                                 'Reserved3', 'Reserved4', 'Reserved5','END PTC & SERVER',"DLT over speed counter",
+                                 "DLT HA counter per minute","DLT HD counter per minute", 'time_inserver',"Reserved6","Reserved7",
+                                 "Reserved8","Reserved9","Reserved10","Reserved11","Reserved12"
+                                    'DATE', 'TIME',"END Potocol","BUG","Hours","N HEAD II","OBDII",
+                                   "Reserved12","SUB HEAD VI","Version of Sup header VI",'DATE','DateTime'}
+        # Exclude FieldXX columns automatically
+        final_y_options_unfiltered = [
+            h for h in all_available_columns
+            if h not in y_axis_to_exclude and not h.startswith("Field")
+        ]
         io_bits = sorted([h for h in final_y_options_unfiltered if h.startswith("IO_Bit")], key=lambda x: int(x.replace("IO_Bit","")))
         other_y_options = sorted([h for h in final_y_options_unfiltered if not h.startswith("IO_Bit")])
         final_y_options = io_bits + other_y_options

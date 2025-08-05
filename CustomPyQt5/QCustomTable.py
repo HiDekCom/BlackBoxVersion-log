@@ -1,7 +1,7 @@
-#original QCustomTable.py
+#modified QCustomTable.py
 
 from PyQt5.QtWidgets import QTableWidget, QLineEdit, QPushButton, QApplication, QMainWindow ,QTreeWidgetItem,QTreeWidget, QHBoxLayout ,QVBoxLayout , QGridLayout, QWidget, QTableWidgetItem , QHeaderView , QLabel ,QMenu, QAction
-from PyQt5.QtGui import QBrush, QColor
+from PyQt5.QtGui import QBrush, QColor, QFont
 from PyQt5.QtCore import *
 from PyQt5.QtGui import *
 from CustomPyQt5 import QCustomCarlog
@@ -9,6 +9,7 @@ import bisect
 
 import sys
 header_list = ['GSM version', 'MCU version','MDVR version', 'Device(pcs.)', '1st order queue report', 'Last order queue report']
+child_header_list = ['serial_sim', 'email', 'Blackbox_id', 'Sim', 'last_r_io', 'time_inserver']
                 
 class QcustomTreeSearch(QWidget):
     def __init__(self, data) :
@@ -43,11 +44,16 @@ class QCustomTree_widget(QTreeWidget):
         super().__init__(parent)
         self.parent = parent
         ## define widget 
+        # กำหนดจำนวนคอลัมน์และชื่อ header
         self.setColumnCount(len(header_list))
         self.setHeaderLabels(header_list)
-
+        # เปิดให้ header แสดง (ถ้ามันถูกซ่อนไว้จากที่ใดที่หนึ่ง)
+        self.setHeaderHidden(False)
+        self.header().setVisible(True)
+        # ขยายให้เต็มพื้นที่ และให้ header ปรับขนาดอัตโนมัติ
         header = self.header()
         header.setSectionResizeMode(QHeaderView.Stretch)
+        header.show()
 
         self.populate_tree()
         self.itemExpanded.connect(self.add_child_items)
@@ -64,60 +70,46 @@ class QCustomTree_widget(QTreeWidget):
             parent_item = QTreeWidgetItem(self, [gsm,mcu,mdvr,str(car),str(stime),str(etime)])
             parent_item.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)  # Indicate it has children
             
+            # เพิ่ม header และ child items ทันทีโดยไม่ต้องรอการคลิก
+            self.add_child_items_immediately(parent_item, gsm, mcu, mdvr)
+            
         self.update_sum()
 
+    def add_child_items_immediately(self, item, gsm, mcu, mdvr):
+        """เพิ่ม header และ child items ทันทีโดยไม่ต้องรอการคลิก"""
+        # เพิ่ม header row สำหรับ child items
+        header_item = QTreeWidgetItem(item, child_header_list)
+        
+        # ตั้งค่าสไตล์ให้ header item
+        font = QFont()
+        font.setWeight(QFont.Normal)
+        for i in range(len(child_header_list)):
+            header_item.setFont(i, font)
+            header_item.setBackground(i, QBrush(QColor(230, 230, 230)))  # สีพื้นหลังสีเทาอ่อน
+            header_item.setForeground(i, QBrush(QColor(0, 0, 0)))  # ตัวอักษรสีดำ
+        
+        # ทำให้ header item ไม่สามารถเลือกได้
+        header_item.setFlags(header_item.flags() & ~Qt.ItemIsSelectable)
+
+        # วนผ่าน self.parent.rdata เพื่อสร้าง child rows
+        for raw in self.parent.rdata:
+            if raw[0] == gsm and raw[1] == mcu and raw[2] == mdvr:
+                child_item = QTreeWidgetItem(item, [
+                    str(raw[8]),   # serial_sim
+                    raw[6],         # email
+                    str(raw[7]),    # Blackbox_id
+                    raw[4],         # Sim
+                    str(raw[5]),    # last_r_io
+                    str(raw[3]),    # time_inserver
+                ])
+
     def add_child_items(self, item):
+        # ถ้ามีลูกแล้ว ก็ไม่ต้องเพิ่มซ้ำ
         if item.childCount() > 0:
-            return  # Prevent adding children multiple times
+            return
 
-        child_data = {}
-        parent_name = str(item.text(0)) + ":" + str(item.text(1)) + ":" + str(item.text(2))
-        search_pair = (item.text(0), item.text(1), item.text(2))
-        new_parents = {
-            parent_name: {
-                "headers": ["serial_sim","email", "Blackbox_id", "Sim", "last_r_io", "time_inserver"],
-                "rows": []
-            }
-        }
-        
-        for key, value in new_parents.items():
-            child_data[key] = value
-        
-        new_rows = self.binary_search_all(self.parent.rdata, search_pair)
-        # print('new_rows :::', new_rows)
-        
-        # Ensure each element in new_rows is a list of strings
-        for row in new_rows:
-            child_data[parent_name]["rows"].append([str(col) for col in row])
-        
-        # print(self.parent.rdata)
-        print("parent name", parent_name)
-        child_info = child_data.get(parent_name, {})
-
-        headers = child_info.get("headers", [])
-        rows = child_info.get("rows", [])
-
-        if headers and rows:
-            # Adjust the column count to fit the child structure
-            item.treeWidget().setColumnCount(len(headers))
-
-            # Create a child item to serve as a header for this group
-            header_item = QTreeWidgetItem(item, headers)
-            b = QBrush(QColor("#ececec"))
-            for i in range(len(headers)):
-                header_item.setBackground(i  , b)
-            header_item.setFlags(header_item.flags() & ~Qt.ItemIsSelectable)  # Make it unselectable to behave like a header
-
-            temp = []
-            # Add rows with varying columns
-            for row in rows:
-                o = QTreeWidgetItem(item, row)
-                temp.append(o)
-            
-            self.parent.menutemp = temp
-            # print("list of temp",temp)
-            # Optionally, adjust column width to fit the content
-            self.expandItem(item)  # Automatically expand to show new children
+        # ฟังก์ชันนี้จะไม่ทำอะไรแล้ว เพราะเราเพิ่ม child items ทันทีใน populate_tree แล้ว
+        pass
     
     def show_context_menu(self, position):
         # Get the item at the clicked position
@@ -127,8 +119,10 @@ class QCustomTree_widget(QTreeWidget):
             if not item.parent():
                 return  # Do not show context menu for top-level items
 
-            if item.text(0) == "serial_sim":
-                return
+            # ตรวจสอบว่าเป็น header row หรือไม่
+            if item.text(0) in child_header_list:
+                return  # ไม่แสดง context menu สำหรับ header row
+            
             # Create the context menu
             menu = QMenu(self)
             
@@ -141,6 +135,10 @@ class QCustomTree_widget(QTreeWidget):
             menu.exec_(self.viewport().mapToGlobal(position))
             
     def popup_SubWindow(self, item, action_name):
+        # ตรวจสอบว่าเป็น header row หรือไม่
+        if item.text(0) in child_header_list:
+            return
+            
         # print(f"{action_name} on item: {item.text(0),item.text(1),item.text(2),item.text(3),item.text(4),item.text(5)}")
         # print("print test data",self.parent.test)
         list = [item.text(1),item.text(0),item.text(2),item.text(3),self.parent.connect,self.parent.userInfo]
@@ -159,13 +157,18 @@ class QCustomTree_widget(QTreeWidget):
             index += 1
         
         if indices:
-            try:
-                # for i in data:
-                #     print(type[data])
-                temp = data[4]
-                return_list = [[data[i][8],data[i][6],data[i][7],data[i][4].strip(), data[i][5], data[i][3]] for i in indices]
-            except Exception as e:
-                print("Error Occur in binary_search_all", e)
+            #  [ serial_sim, email, Blackbox_id, Sim, last_r_io, time_inserver ]
+            return_list = [
+                [
+                    str(data[i][8]),    # serial_sim
+                    data[i][6],         # email
+                    str(data[i][7]),    # Blackbox_id
+                    data[i][4],         # Sim
+                    str(data[i][5]),    # last_r_io
+                    str(data[i][3])     # time_inserver
+                ]
+                for i in indices
+            ]
         
         # Return the list of matching rows
         return return_list

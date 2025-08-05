@@ -8,6 +8,10 @@ from PyQt5.QtGui import QFont, QPixmap
 from PyQt5.QtCore import Qt, QStringListModel
 from CustomPyQt5 import DB_connect
 import psycopg2
+import keyring 
+
+APP_NAME = "my-login-app"
+USER_LIST_KEY = "__user_list__"
 
 class LoginWindow(QWidget):
     def __init__(self):
@@ -38,15 +42,6 @@ class LoginWindow(QWidget):
         welcome_label = QLabel("Welcome", self)
         welcome_label.setAlignment(Qt.AlignCenter)
         
-        self.username_input = QLineEdit(self)
-        self.username_input.setPlaceholderText("Username")
-        
-        self.completer_model = QStringListModel()
-        self.completer = QCompleter(self.completer_model, self)
-        self.completer.setCaseSensitivity(Qt.CaseInsensitive)
-        self.completer.setFilterMode(Qt.MatchContains) 
-        self.username_input.setCompleter(self.completer)
-        
         self.password_input = QLineEdit(self)
         self.password_input.setPlaceholderText("Password")
         self.password_input.setEchoMode(QLineEdit.Password)
@@ -56,7 +51,43 @@ class LoginWindow(QWidget):
         
         main_layout.addWidget(welcome_label)
         main_layout.addSpacing(20)
-        main_layout.addWidget(self.username_input)
+        # สร้าง layout สำหรับ username และปุ่มลบ
+        username_layout = QHBoxLayout()
+        username_layout.setContentsMargins(0, 0, 0, 0)
+        username_layout.setSpacing(5)
+
+        # QLineEdit สำหรับกรอก username
+        self.username_input = QLineEdit(self)
+        self.username_input.setPlaceholderText("Username")
+
+        # QCompleter setup
+        self.completer_model = QStringListModel()
+        self.completer = QCompleter(self.completer_model, self)
+        self.completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self.completer.setFilterMode(Qt.MatchContains)
+        self.username_input.setCompleter(self.completer)
+
+        # ปุ่มลบผู้ใช้ (✖) — กากบาทชัดเจน พื้นหลังแดงพอดี เป็นวงกลม
+        self.clear_user_btn = QPushButton("✖", self)
+        self.clear_user_btn.setFixedSize(40, 40)
+        self.clear_user_btn.setStyleSheet("""
+            background-color: #e74c3c;    /* แดงพอดี */
+            color: #FFFFFF;               /* กากบาทเป็นสีขาว */
+            border: none;
+            border-radius: 20px;          /* ครึ่งนึงของขนาดปุ่ม = วงกลม */
+            font-size: 18px;              /* ทำให้กากบาทใหญ่ขึ้น */
+            font-weight: bold;
+        """)
+        self.clear_user_btn.clicked.connect(self.delete_selected_user)
+        self.clear_user_btn.hide()
+
+        # ใส่ใน layout แนวนอน
+        username_layout.addWidget(self.username_input)
+        username_layout.addWidget(self.clear_user_btn)
+
+        # ใส่ layout นี้ใน main layout แทนบรรทัดเก่า
+        main_layout.addLayout(username_layout)
+
         main_layout.addSpacing(10)
         main_layout.addWidget(self.password_input)
         main_layout.addSpacing(15)
@@ -155,59 +186,55 @@ class LoginWindow(QWidget):
         return self.user_profile
     
     def load_credentials(self):
-        """Loads a LIST of known users and updates the completer model."""
-        try:
-            with open("login_config.json", "r") as f:
-                self.known_users = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
-            self.known_users = []
+        self.known_users = []
+
+        credential = keyring.get_credential(APP_NAME, None)
+        if credential:
+            self.known_users.append(credential.username)
+
         self.update_completer_model()
+
 
     def save_credentials(self, username, password):
-        """Adds or updates a user in the list and saves back to the file."""
-        user_found = False
-        for user in self.known_users:
-            if user['username'] == username:
-                user['password'] = password
-                user_found = True
-                break
-        if not user_found:
-            self.known_users.append({"username": username, "password": password})
-        try:
-            with open("login_config.json", "w") as f:
-                json.dump(self.known_users, f, indent=4)
-            print(f"Credentials updated for user: {username}")
-        except Exception as e:
-            print(f"Error saving credentials: {e}")
-        self.update_completer_model()
+        keyring.set_password(APP_NAME, username, password)
+        if username not in self.known_users:
+            self.known_users.append(username)
+            self.update_completer_model()
 
     def clear_specific_credential(self, username_to_clear):
-        """Removes a specific user from the remembered list."""
-        self.known_users = [user for user in self.known_users if user['username'] != username_to_clear]
         try:
-            with open("login_config.json", "w") as f:
-                json.dump(self.known_users, f, indent=4)
-            print(f"Cleared saved credentials for user: {username_to_clear}")
-        except Exception as e:
-            print(f"Error clearing credentials: {e}")
+            keyring.delete_password(APP_NAME, username_to_clear)
+        except keyring.errors.PasswordDeleteError:
+            pass
+
+        self.known_users.remove(username_to_clear) if username_to_clear in self.known_users else None
         self.update_completer_model()
-    
+
     def update_completer_model(self):
-        """Updates the completer's model with the current list of usernames."""
-        usernames = [user['username'] for user in self.known_users]
-        self.completer_model.setStringList(usernames)
+        self.completer_model.setStringList(self.known_users)
 
     def on_suggestion_selected(self, username):
-        """Fills the username and password fields and checks the 'Remember me' box."""
-        for user in self.known_users:
-            if user['username'] == username:
-                self.password_input.setText(user['password'])
-                
-                # Automatically check the box when a known user is selected.
-                self.remember_checkbox.setChecked(True)
-                
-                self.password_input.setFocus()
-                break
+        password = keyring.get_password(APP_NAME, username)
+        if password:
+            self.password_input.setText(password)
+            self.remember_checkbox.setChecked(True)
+        self.username_input.setText(username)
+        self.username_input.setFocus()
+
+        if username in self.known_users:
+            self.clear_user_btn.show()
+        else:
+            self.clear_user_btn.hide()
+
+    def delete_selected_user(self):
+        username = self.username_input.text().strip()
+        if not username:
+            return
+        self.clear_specific_credential(username)
+        self.username_input.clear()
+        self.password_input.clear()
+        self.clear_user_btn.hide()
+
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)

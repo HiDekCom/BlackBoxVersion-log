@@ -1,3 +1,5 @@
+
+
 **Edit a file, create a new file, and clone from Bitbucket in under 2 minutes**
 
 When you're done, you can delete the content in this README and update the file with details for others getting started with your repository.
@@ -42,4 +44,15 @@ Use these steps to clone from SourceTree, our client for using the repository co
 3. When you see the **Clone New** dialog in SourceTree, update the destination path and name if you’d like to and then click **Clone**.
 4. Open the directory you just created to see your repository’s files.
 
+## Run your PyQt5 PostgreSQL project
+1. Install Python and activate your virtual environment (.venv) to manage dependencies cleanly
+2. Install the required libraries 
+    pip install PyQt5
+    pip install psycopg2-binary
+    pip install matplotlib
+    pip install openpyxl
+3. Run the project using
+    python main.py
+
 Now that you're more familiar with your Bitbucket repository, go ahead and add a new file locally. You can [push your change back to Bitbucket with SourceTree](https://confluence.atlassian.com/x/iqyBMg), or you can [add, commit,](https://confluence.atlassian.com/x/8QhODQ) and [push from the command line](https://confluence.atlassian.com/x/NQ0zDQ).
+
