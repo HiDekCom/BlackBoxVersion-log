@@ -1,15 +1,17 @@
 import sys
 from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt5.QtCore import QLocale
 from Login import LoginWindow
 from mainPyqt import MainWindow
 
 def main():
     app = QApplication(sys.argv)
 
+    QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedStates))
+
     # Create an instance of the login window
     login_window = LoginWindow()
     login_window.show()
-
     # Start the event loop
     app.exec_()
 

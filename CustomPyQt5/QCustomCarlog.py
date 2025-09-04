@@ -17,6 +17,7 @@ import sys
 import os
 import sip 
 from PyQt5.QtGui import QColor
+from CustomPyQt5.DB_connect import to_ascii_digits
 
 
 # แก้ไขคลาส SeatStatusDetailDialog - เอาคำอธิบายออกและไม่ใส่สี
@@ -767,15 +768,25 @@ class QcustomTableDate(QWidget):
         userinfo = [self.parent.topmenu.entry2.text(), "bbversion", "vZKrr7eR66cc", self.parent.topmenu.entry1.text(), "5432"]
         print(userinfo)
 
-        start_date = self.parent.table.entry_start.dateTime()
-        end_date = self.parent.table.entry_end.dateTime()
-        str_date_s, str_date_e = start_date.toString('yyyy-MM-dd hh:mm:ss'), end_date.toString('yyyy-MM-dd hh:mm:ss')
+        # ✅ แปลง serial_sim ให้เป็นเลขอาราบิก 0-9 เสมอ
+        serial = to_ascii_digits(self.parent.topmenu.entry3.text())
 
-        sql_command = 'SELECT time_inserver , data FROM "public"."raw_data" WHERE "serial_sim" = {} AND "time_inserver" BETWEEN {} AND {};'.format(
-            "'" + self.parent.topmenu.entry3.text() + "'",
+        # ✅ ใช้ Python datetime + strftime เพื่อกัน locale/เลขไทย
+        start_dt = self.parent.table.entry_start.dateTime().toPyDateTime()
+        end_dt   = self.parent.table.entry_end.dateTime().toPyDateTime()
+        str_date_s = start_dt.strftime('%Y-%m-%d %H:%M:%S')
+        str_date_e = end_dt.strftime('%Y-%m-%d %H:%M:%S')
+
+        # ✅ ใช้ค่าที่ normalize แล้ว (serial, str_date_s, str_date_e)
+        sql_command = (
+            'SELECT time_inserver , data FROM "public"."raw_data" '
+            'WHERE "serial_sim" = {} AND "time_inserver" BETWEEN {} AND {};'
+        ).format(
+            "'" + serial + "'",
             "'" + str_date_s + "'",
             "'" + str_date_e + "'"
         )
+
         try:
             db = DB_connect.PostgreSQLDB(
                 dbname=userinfo[0],

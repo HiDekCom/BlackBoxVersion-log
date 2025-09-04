@@ -89,7 +89,7 @@ class MainWindow(QMainWindow):
         self.all_processed_data = []  # เก็บข้อมูลที่ประมวลผลแล้ว
         print("user information from login  : ",self.userinfo)
 
-        self.setWindowTitle("Blackbox Version 2.5.6")
+        self.setWindowTitle("Blackbox Version 2.5.7")
         self.setGeometry(100, 100, 1400, 800)
 
         # Main layout
