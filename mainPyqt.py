@@ -11,9 +11,7 @@ from CustomPyQt5 import QCustomCombo
 from CustomPyQt5 import QCustomTable
 from CustomPyQt5 import QCustomCarlog
 from bisect import bisect_left
-
 from datetime import date
-
 import numpy as np
 
 def result_process(nested_list):

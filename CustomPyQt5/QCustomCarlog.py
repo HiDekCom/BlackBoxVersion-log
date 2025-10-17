@@ -864,7 +864,12 @@ class QcustomTableDate(QWidget):
             38: "Error_Code3"
         }
 
-        for row in d:
+        # *** เพิ่มตัวแปรสำหรับติดตาม MSL และข้อมูลเพิ่มเติม ***
+        need_msl_column = False
+        max_extra_data_count = 0
+        msl_data_rows = []  # เก็บข้อมูล MSL สำหรับแต่ละแถว
+        
+        for row_idx, row in enumerate(d):
             row_list = list(row)
             if len(row_list) > 1 and row_list[1]:
                 raw_data = row_list[1]
@@ -872,21 +877,70 @@ class QcustomTableDate(QWidget):
                 del row_list[1]
                 row_list.extend(parts)
 
-            # *** เพิ่มการแก้ไขปัญหาคอลัมน์เลื่อน ***
-            # หาตำแหน่งของคอลัมน์ที่สำคัญ
+            # *** ตรวจสอบและจัดการข้อมูลระหว่าง GSS-Z และ Sub Header I ***
+            # หาตำแหน่ง Sub Header I โดยหา @!
+            sub_header_i_idx = None
+            for i, item in enumerate(row_list):
+                if str(item).strip() == "@!":
+                    sub_header_i_idx = i
+                    break
+            
+            # ถ้าไม่เจอ @! ให้หาจาก header
+            if sub_header_i_idx is None and hasattr(self, 'header'):
+                try:
+                    if "Sub Header I" in self.header:
+                        sub_header_i_idx = self.header.index("Sub Header I")
+                    else:
+                        # ตำแหน่งประมาณของ Sub Header I
+                        sub_header_i_idx = 41
+                except (ValueError, IndexError):
+                    sub_header_i_idx = 41
+            
+            # ตรวจสอบข้อมูลเพิ่มเติมระหว่าง GSS-Z และ Sub Header I
+            extra_data_for_row = []
+            if sub_header_i_idx is not None:
+                # GSS-Z ควรอยู่ที่ตำแหน่ง sub_header_i_idx - 1 ในข้อมูลปกติ
+                # แต่ถ้ามีข้อมูลเพิ่ม จะมีข้อมูลแทรกระหว่างกลาง
+                
+                # หาตำแหน่ง GSS-Z จาก header
+                gss_z_expected_idx = sub_header_i_idx - 1
+                if hasattr(self, 'header') and "GSS-Z" in self.header:
+                    try:
+                        gss_z_expected_idx = self.header.index("GSS-Z")
+                    except ValueError:
+                        gss_z_expected_idx = 40  # ตำแหน่งประมาณ
+                
+                # ตรวจสอบว่ามีข้อมูลเพิ่มหรือไม่
+                # โดยดูว่าระหว่าง GSS-Z position และ @! มีข้อมูลกี่ตัว
+                if gss_z_expected_idx < sub_header_i_idx:
+                    # นับข้อมูลระหว่าง GSS-Z และ Sub Header I
+                    for idx in range(gss_z_expected_idx + 1, sub_header_i_idx):
+                        if idx < len(row_list):
+                            val = str(row_list[idx]).strip()
+                            # ถ้าไม่ใช่ค่าว่างและไม่ใช่ @!
+                            if val and val != "@!" and val != "":
+                                extra_data_for_row.append(val)
+                                need_msl_column = True
+                    
+                    # อัพเดทจำนวนข้อมูลเพิ่มเติมสูงสุด
+                    if len(extra_data_for_row) > max_extra_data_count:
+                        max_extra_data_count = len(extra_data_for_row)
+            
+            # เก็บข้อมูล MSL สำหรับแถวนี้
+            msl_data_rows.append(extra_data_for_row)
+
+            # *** แก้ไขปัญหาคอลัมน์เลื่อน (โค้ดเดิม) ***
             tcp_opn_fail_tim_idx = None
             reg_nwk_sts_idx = None
             n_head_i_idx = None
             
-            # ตรวจสอบใน header เพื่อหาตำแหน่งที่ถูกต้อง
             if hasattr(self, 'header'):
                 try:
                     tcp_opn_fail_tim_idx = self.header.index("TCP OPN FAIL TIM")
                     reg_nwk_sts_idx = self.header.index("REG NWK STS")
                     n_head_i_idx = self.header.index("N HEAD I")
                 except ValueError:
-                    # ถ้าไม่เจอใน header ให้ใช้ตำแหน่งเริ่มต้น
-                    tcp_opn_fail_tim_idx = 43  # ตำแหน่งโดยประมาณ
+                    tcp_opn_fail_tim_idx = 43
                     reg_nwk_sts_idx = 44
                     n_head_i_idx = 45
             else:
@@ -899,26 +953,17 @@ class QcustomTableDate(QWidget):
                 str(row_list[tcp_opn_fail_tim_idx]).strip() == "#!"):
                 
                 print(f"Found #! in wrong position (TCP OPN FAIL TIM). Moving to N HEAD I.")
-                
-                # เพิ่มคอลัมน์ว่างสำหรับ TCP OPN FAIL TIM และ REG NWK STS
-                # เพื่อให้ #! เลื่อนไปอยู่ในตำแหน่ง N HEAD I ที่ถูกต้อง
                 row_list.insert(tcp_opn_fail_tim_idx, "")  # TCP OPN FAIL TIM ว่าง
                 row_list.insert(tcp_opn_fail_tim_idx + 1, "")  # REG NWK STS ว่าง
-                
                 print(f"Inserted 2 empty columns. #! should now be in N HEAD I position.")
                 
-            # ตรวจสอบเพิ่มเติม: ถ้า REG NWK STS มี #! แสดงว่าขาด TCP OPN FAIL TIM 1 คอลัมน์
             elif (reg_nwk_sts_idx < len(row_list) and 
                 str(row_list[reg_nwk_sts_idx]).strip() == "#!"):
                 
                 print(f"Found #! in REG NWK STS position. Need to insert 1 empty column.")
-                
-                # เพิ่มคอลัมน์ว่างสำหรับ TCP OPN FAIL TIM
                 row_list.insert(tcp_opn_fail_tim_idx, "")
-                
                 print(f"Inserted 1 empty column for TCP OPN FAIL TIM.")
                 
-            # ตรวจสอบกรณีอื่นๆ ที่อาจมีข้อมูลเลื่อน
             elif (tcp_opn_fail_tim_idx < len(row_list) and 
                 reg_nwk_sts_idx < len(row_list)):
                 
@@ -926,16 +971,12 @@ class QcustomTableDate(QWidget):
                     tcp_val = str(row_list[tcp_opn_fail_tim_idx]).strip()
                     reg_val = str(row_list[reg_nwk_sts_idx]).strip()
                     
-                    # ถ้าค่าในตำแหน่งเหล่านี้เป็นตัวเลขสูง แสดงว่าอาจเลื่อนมา
                     if (tcp_val.isdigit() and reg_val.isdigit() and 
                         int(tcp_val) > 100 and int(reg_val) > 100):
                         
                         print(f"Detected numeric data shift. TCP={tcp_val}, REG={reg_val}")
-                        
-                        # เพิ่มคอลัมน์ว่าง
                         row_list.insert(tcp_opn_fail_tim_idx, "")
                         row_list.insert(tcp_opn_fail_tim_idx + 1, "")
-                        
                         print(f"Inserted 2 empty columns for numeric shift.")
                         
                 except (ValueError, IndexError) as e:
@@ -990,7 +1031,7 @@ class QcustomTableDate(QWidget):
                 
                 # เก็บข้อมูล OBDII สำหรับใส่ในคอลัมน์ OBDII ของตารางหลัก
                 if obdii_data_for_main_table:
-                    obdii_data_for_main_table += " | " + obd_string  # รวมหลาย OBDII ด้วย |
+                    obdii_data_for_main_table += " | " + obd_string
                 else:
                     obdii_data_for_main_table = obd_string
                 
@@ -999,33 +1040,28 @@ class QcustomTableDate(QWidget):
                 row_list.insert(idx, obd_string)
 
                 obd_values = obd_string.split(",")
-                obd_code = obd_values[0]  # นี่คือ OBDII_version (เช่น OBDII0101)
-                obd_values_clean = obd_values[1:]  # ข้อมูลที่เหลือ (ไม่รวม OBDII_version)
+                obd_code = obd_values[0]  # OBDII_version
+                obd_values_clean = obd_values[1:]  # ข้อมูลที่เหลือ
 
-                # ***** แก้ไข: สร้าง dynamic_columns โดยไม่รวม OBDII_version ซ้ำ และไม่เพิ่ม OBDII_source *****
-                # ใช้เฉพาะฟิลด์จาก obdii_fields ยกเว้น OBDII_version ตัวแรก
-                fields_without_version = obdii_fields[1:]  # ลบ OBDII_version ออก
-                dynamic_columns = ["time_inserver", "OBDII_version"] + fields_without_version  # ไม่เพิ่ม OBDII_source
+                # สร้าง dynamic_columns
+                fields_without_version = obdii_fields[1:]
+                dynamic_columns = ["time_inserver", "OBDII_version"] + fields_without_version
                 
-                # ตรวจสอบว่าข้อมูลเกินหรือไม่ และเพิ่ม field อัตโนมัติ
-                expected_data_fields = len(fields_without_version)  # จำนวนฟิลด์ที่คาดหวัง (ไม่รวม OBDII_version)
+                # ตรวจสอบว่าข้อมูลเกินหรือไม่
+                expected_data_fields = len(fields_without_version)
                 if len(obd_values_clean) > expected_data_fields:
                     extra_fields_count = len(obd_values_clean) - expected_data_fields
                     print(f"Info: OBDII data has {len(obd_values_clean)} fields, expected {expected_data_fields}")
-                    print(f"Auto-generating {extra_fields_count} additional fields: OBDII_Field_{expected_data_fields+1} to OBDII_Field_{expected_data_fields+extra_fields_count}")
+                    print(f"Auto-generating {extra_fields_count} additional fields")
                     
-                    # เพิ่ม field อัตโนมัติใน dynamic_columns
                     for i in range(extra_fields_count):
                         field_name = f"OBDII_Field_{expected_data_fields + i + 1}"
                         dynamic_columns.append(field_name)
-                    
-                    # ไม่ต้องตัดข้อมูล เพราะเราเพิ่ม field ให้รองรับแล้ว
 
-                # สร้าง padded_values: [time_inserver, OBDII_version, data_fields...]
                 padded_values = [obd_code] + obd_values_clean + [""] * (len(dynamic_columns) - 2 - len(obd_values_clean))
                 obdii_rows.append([row_list[0]] + padded_values)
                 
-                # อัพเดท row_list หลังจากการแก้ไข เพื่อให้ index ถูกต้องสำหรับ OBDII ตัวถัดไป
+                # อัพเดท obdii_found หลังจากแก้ไข
                 obdii_found = [(new_i if new_i < idx else new_i - len(obd_fields) + 1, key) 
                             for new_i, key in obdii_found if new_i != idx]
             
@@ -1033,12 +1069,10 @@ class QcustomTableDate(QWidget):
             if obdii_data_for_main_table and hasattr(self, 'header'):
                 try:
                     obdii_col_idx = self.header.index("OBDII")
-                    # ตรวจสอบว่า row_list มีความยาวเพียงพอหรือไม่
                     while len(row_list) <= obdii_col_idx:
                         row_list.append("")
-                    # ใส่ข้อมูล OBDII ในตำแหน่งที่ถูกต้อง
                     row_list[obdii_col_idx] = obdii_data_for_main_table
-                    print(f"Inserted OBDII data into main table column: {obdii_data_for_main_table[:100]}...")
+                    print(f"Inserted OBDII data into main table column")
                 except ValueError:
                     print("OBDII column not found in header")
                 except Exception as e:
@@ -1051,17 +1085,13 @@ class QcustomTableDate(QWidget):
         if obdii_rows:
             longest_row_len = max(len(r) for r in obdii_rows)
             
-            # ***** แก้ไข: สร้าง dynamic_columns สำหรับ OBDII DataFrame - รองรับข้อมูลเพิ่มเติม *****
-            # เริ่มต้นด้วย obdii_fields พื้นฐาน
-            base_dynamic_columns = ["time_inserver"] + obdii_fields  # ไม่เพิ่ม OBDII_source
+            base_dynamic_columns = ["time_inserver"] + obdii_fields
             
-            # ตรวจสอบว่าข้อมูลยาวกว่า base columns หรือไม่
             if len(base_dynamic_columns) < longest_row_len:
                 extra_fields_needed = longest_row_len - len(base_dynamic_columns)
-                print(f"Info: Adding {extra_fields_needed} extra OBDII fields to accommodate data length {longest_row_len}")
+                print(f"Info: Adding {extra_fields_needed} extra OBDII fields")
                 
-                # เพิ่ม OBDII_Field_20, OBDII_Field_21, ... ตามจำนวนที่ต้องการ
-                extra_cols = [f"OBDII_Field_{20 + i}" for i in range(extra_fields_needed)]  # เริ่มจาก 20 เพราะ SOH เป็น field ที่ 19
+                extra_cols = [f"OBDII_Field_{20 + i}" for i in range(extra_fields_needed)]
                 dynamic_columns = base_dynamic_columns + extra_cols
                 print(f"Final OBDII columns: {dynamic_columns}")
             else:
@@ -1101,7 +1131,7 @@ class QcustomTableDate(QWidget):
             
             self.forkl_df = pd.DataFrame(padded_forkl_rows, columns=dynamic_forkl_columns)
             
-            print("=== FORKL DataFrame Structure (All Columns) ===")
+            print("=== FORKL DataFrame Structure ===")
             print(f"Columns: {list(self.forkl_df.columns)}")
             print(f"Shape: {self.forkl_df.shape}")
             if not self.forkl_df.empty:
@@ -1113,7 +1143,7 @@ class QcustomTableDate(QWidget):
                     if col != 'time_inserver':
                         non_empty = self.forkl_df[col].replace("", pd.NA).dropna()
                         unique_vals = non_empty.unique()[:5]
-                        print(f"  {col}: {len(non_empty)} records, unique values sample: {unique_vals}")
+                        print(f"  {col}: {len(non_empty)} records, unique values: {unique_vals}")
             print("=== End FORKL Structure ===")
         else:
             self.forkl_df = pd.DataFrame()
@@ -1136,8 +1166,58 @@ class QcustomTableDate(QWidget):
         except Exception as e:
             print("❌ Failed to merge FORKL into OBDII:", e)
 
-        # สร้าง header
-        template = self.table.header
+        # *** สร้าง header พร้อมกับเพิ่ม MSL column ถ้าจำเป็น ***
+        template = self.table.header.copy()  # ใช้ copy เพื่อไม่ให้แก้ไขต้นฉบับ
+        
+        # ถ้าต้องการเพิ่ม MSL column
+        if need_msl_column and "GSS-Z" in template and "Sub Header I" in template:
+            gss_z_header_idx = template.index("GSS-Z")
+            sub_header_i_header_idx = template.index("Sub Header I")
+            
+            # สร้าง header ใหม่
+            new_header = template[:gss_z_header_idx + 1]  # รวม GSS-Z
+            
+            # เพิ่ม MSL เป็นคอลัมน์แรก
+            new_header.append("MSL")
+            
+            # เพิ่มคอลัมน์เพิ่มเติมถ้ามีข้อมูลมากกว่า 1 field
+            if max_extra_data_count > 1:
+                for i in range(1, max_extra_data_count):
+                    new_header.append(f"Extra_Field_{i}")
+            
+            # เพิ่มส่วนที่เหลือตั้งแต่ Sub Header I เป็นต้นไป
+            new_header.extend(template[sub_header_i_header_idx:])
+            
+            template = new_header
+            print(f"✅ Added MSL column and {max_extra_data_count-1 if max_extra_data_count > 1 else 0} extra fields between GSS-Z and Sub Header I")
+            
+            # แทรกข้อมูล MSL ลงในแต่ละแถว
+            for i, row in enumerate(data):
+                if i < len(msl_data_rows):
+                    extra_data = msl_data_rows[i]
+                    # หาตำแหน่งที่จะแทรก (หลัง GSS-Z)
+                    insert_position = gss_z_header_idx + 1
+                    
+                    # แทรกข้อมูล MSL และ extra fields
+                    if extra_data:
+                        # แทรก MSL (ข้อมูลแรก)
+                        row.insert(insert_position, extra_data[0] if len(extra_data) > 0 else "")
+                        
+                        # แทรก extra fields ถ้ามี
+                        for j in range(1, max_extra_data_count):
+                            if j < len(extra_data):
+                                row.insert(insert_position + j, extra_data[j])
+                            else:
+                                row.insert(insert_position + j, "")
+                    else:
+                        # ถ้าไม่มีข้อมูล MSL ให้ใส่ค่าว่าง
+                        for j in range(max_extra_data_count):
+                            row.insert(insert_position + j, "")
+            
+            # อัพเดท max_len
+            max_len = max(max_len, len(template))
+        
+        # จัดการ header ตามปกติ
         if max_len <= len(template):
             header_list = template[:max_len]
         else:
